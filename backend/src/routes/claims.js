@@ -1,0 +1,13 @@
+const router = require('express').Router();
+const multer = require('multer');
+const upload = multer({ dest: 'uploads/', limits: { fileSize: 10 * 1024 * 1024 } });
+const c = require('../controllers/claimController');
+const { auth } = require('../middleware/auth');
+const { authorize } = require('../middleware/authorize');
+router.use(auth);
+router.post('/', upload.array('documents', 5), c.createClaim);
+router.get('/', c.listClaims);
+router.get('/:id', c.getClaim);
+router.patch('/:id/status', authorize('admin'), c.updateClaimStatus);
+router.put('/:id/status', authorize('admin'), c.updateClaimStatus);
+module.exports = router;

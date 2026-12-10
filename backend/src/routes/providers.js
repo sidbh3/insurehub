@@ -1,0 +1,11 @@
+const router = require('express').Router();
+const c = require('../controllers/providerController');
+const { auth } = require('../middleware/auth');
+const { authorize } = require('../middleware/authorize');
+router.get('/', c.listProviders);
+router.get('/:id', c.getProvider);
+router.post('/', auth, authorize('admin'), c.createProvider);
+router.put('/:id', auth, authorize('admin'), c.updateProvider);
+router.patch('/:id', auth, authorize('admin'), c.updateProvider);
+router.delete('/:id', auth, authorize('admin'), c.deleteProvider);
+module.exports = router;

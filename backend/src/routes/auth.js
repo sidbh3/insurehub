@@ -1,0 +1,13 @@
+const router = require('express').Router();
+const { body } = require('express-validator');
+const c = require('../controllers/authController');
+const { auth } = require('../middleware/auth');
+const { validate } = require('../middleware/validate');
+router.post('/register', [body('name').notEmpty(), body('email').isEmail(), body('password').isLength({ min: 6 })], validate, c.register);
+router.post('/login', [body('email').isEmail(), body('password').notEmpty()], validate, c.login);
+router.post('/refresh', c.refresh);
+router.post('/logout', c.logout);
+router.post('/forgot-password', [body('email').isEmail()], validate, c.forgotPassword);
+router.post('/reset-password', [body('token').notEmpty(), body('password').isLength({ min: 6 })], validate, c.resetPassword);
+router.get('/me', auth, c.me);
+module.exports = router;

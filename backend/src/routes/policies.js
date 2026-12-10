@@ -1,0 +1,10 @@
+const router = require('express').Router();
+const c = require('../controllers/policyController');
+const { auth } = require('../middleware/auth');
+router.use(auth);
+router.post('/', c.createPolicy);
+router.get('/', c.listPolicies);
+router.get('/:id', c.getPolicy);
+router.get('/:id/download', c.downloadPolicyPdf);
+router.get('/:id/pdf', c.downloadPolicyPdf);
+module.exports = router;

@@ -1,0 +1,12 @@
+const router = require('express').Router();
+const c = require('../controllers/quotationController');
+const { auth } = require('../middleware/auth');
+const { authorize } = require('../middleware/authorize');
+router.use(auth);
+router.post('/', c.createQuotation);
+router.get('/', c.listQuotations);
+router.get('/:id', c.getQuotation);
+router.post('/:id/assign', authorize('admin', 'agent'), c.assignAgent);
+router.patch('/:id/status', authorize('admin', 'agent'), c.updateStatus);
+router.put('/:id/status', authorize('admin', 'agent'), c.updateStatus);
+module.exports = router;

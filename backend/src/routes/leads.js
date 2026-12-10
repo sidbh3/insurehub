@@ -1,0 +1,12 @@
+const router = require('express').Router();
+const c = require('../controllers/leadController');
+const { auth } = require('../middleware/auth');
+const { authorize } = require('../middleware/authorize');
+router.post('/', c.createLead);
+router.get('/', auth, authorize('admin', 'agent'), c.listLeads);
+router.get('/:id', auth, authorize('admin', 'agent'), c.getLead);
+router.put('/:id', auth, authorize('admin', 'agent'), c.updateLead);
+router.patch('/:id', auth, authorize('admin', 'agent'), c.updateLead);
+router.patch('/:id/status', auth, authorize('admin', 'agent'), c.updateLeadStatus);
+router.delete('/:id', auth, authorize('admin'), c.deleteLead);
+module.exports = router;

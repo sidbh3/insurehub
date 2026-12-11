@@ -333,6 +333,9 @@ export default function Home() {
               </div>
             ))}
           </div>
+          <p className="mt-6 text-center text-sm text-slate-500">
+            Need more help? <Link to="/help" className="font-semibold text-blue-700 hover:underline">Browse all 24 questions on the Help page →</Link> or ask InsureBot (bottom-right).
+          </p>
         </div>
       </section>
 

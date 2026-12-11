@@ -317,6 +317,16 @@ export const apiClient = {
       return { ok: false, ...errInfo(err) }
     }
   },
+  // InsureBot — public endpoint, no login needed. Returns { ok, data } where
+  // data is { reply, suggestions, plans? } from POST /chatbot/message.
+  async chatBot(message) {
+    try {
+      const { data } = await api.post('/chatbot/message', { message })
+      return { ok: true, data }
+    } catch (err) {
+      return { ok: false, ...errInfo(err) }
+    }
+  },
 }
 
 export default api

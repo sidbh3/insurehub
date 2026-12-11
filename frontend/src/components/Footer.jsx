@@ -43,6 +43,7 @@ export default function Footer() {
             <ul className="mt-4 space-y-2.5 text-sm">
               <li><Link to="/about" className="hover:text-white">About Us</Link></li>
               <li><Link to="/contact" className="hover:text-white">Contact Us</Link></li>
+              <li><Link to="/help" className="hover:text-white">Help & FAQ</Link></li>
               <li><Link to="/compare" className="hover:text-white">Compare Plans</Link></li>
               <li><Link to="/plans" className="hover:text-white">All Plans</Link></li>
               <li><Link to="/login" className="hover:text-white">Login</Link></li>

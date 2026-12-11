@@ -14,6 +14,7 @@ const NAV = [
   { to: '/quote/travel', label: 'Travel' },
   { to: '/about', label: 'About' },
   { to: '/contact', label: 'Contact' },
+  { to: '/help', label: 'Help' },
 ]
 
 export default function Header() {

@@ -14,6 +14,8 @@ import Purchase from './pages/Purchase'
 import ClaimForm from './pages/ClaimForm'
 import About from './pages/About'
 import Contact from './pages/Contact'
+import Help from './pages/Help'
+import ChatbotWidget from './components/ChatbotWidget'
 import NotFound from './pages/NotFound'
 
 function ProtectedRoute({ roles }) {
@@ -43,6 +45,7 @@ function Layout() {
         <Outlet />
       </main>
       <Footer />
+      <ChatbotWidget />
     </div>
   )
 }
@@ -60,6 +63,7 @@ export default function App() {
             <Route path="/plans" element={<Compare />} />
             <Route path="/about" element={<About />} />
             <Route path="/contact" element={<Contact />} />
+            <Route path="/help" element={<Help />} />
 
             <Route path="/login" element={<PublicOnly><Login /></PublicOnly>} />
             <Route path="/register" element={<PublicOnly><Register /></PublicOnly>} />

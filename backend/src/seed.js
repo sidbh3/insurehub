@@ -33,14 +33,31 @@ async function seed() {
   const { connectDB, isConnected } = require('./config/db');
   await connectDB();
   if (!isConnected()) { console.log('[seed] No MongoDB — sample data is served from memory; nothing to seed.'); return { providers: SEED_PROVIDERS, plans: SEED_PLANS }; }
+  await seedIntoDb();
+  console.log(`[seed] Seeded ${SEED_PROVIDERS.length} providers, ${SEED_PLANS.length} plans`);
+  process.exit(0);
+}
+
+// Seed only when the database is empty — safe to run on every startup.
+// Render's free plan has no Shell / one-off jobs, so the server seeds itself
+// on first connect instead of needing a manual `npm run seed`.
+async function ensureSeeded() {
+  const { isConnected } = require('./config/db');
+  if (!isConnected()) return false;
+  const Plan = require('./models/InsurancePlan');
+  const count = await Plan.countDocuments({});
+  if (count > 0) return false;
+  await seedIntoDb();
+  console.log(`[seed] Auto-seeded ${SEED_PROVIDERS.length} providers, ${SEED_PLANS.length} plans (database was empty)`);
+  return true;
+}
+async function seedIntoDb() {
   const Provider = require('./models/InsuranceProvider');
   const Plan = require('./models/InsurancePlan');
   await Provider.deleteMany({}); await Plan.deleteMany({});
   const providers = await Provider.insertMany(SEED_PROVIDERS.map(({id,...p})=>p));
   const byName = Object.fromEntries(providers.map(p=>[p.name, p._id]));
   await Plan.insertMany(SEED_PLANS.map(({id,provider,...p})=>({ ...p, provider: byName[provider] })));
-  console.log(`[seed] Seeded ${providers.length} providers, ${SEED_PLANS.length} plans`);
-  process.exit(0);
 }
 if (require.main === module) seed().catch(e=>{ console.error(e); process.exit(1); });
-module.exports = { SEED_PROVIDERS, SEED_PLANS, seed };
+module.exports = { SEED_PROVIDERS, SEED_PLANS, seed, ensureSeeded };

@@ -60,6 +60,9 @@ app.use(errorHandler);
 
 async function start() {
   await connectDB();
+  // Auto-seed the plan catalogue when MongoDB is connected but empty
+  // (Render free plan has no shell, so there is no other way to seed).
+  try { if (isConnected()) await require('./seed').ensureSeeded(); } catch (e) { console.warn('[seed] Auto-seed skipped:', e.message); }
   app.listen(config.port, () => console.log(`[server] InsureHub API on http://localhost:${config.port} (mode: ${isConnected() ? 'mongodb' : 'in-memory'})`));
 }
 if (require.main === module) start().catch(e => { console.error(e); process.exit(1); });

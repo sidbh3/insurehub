@@ -9,7 +9,28 @@ const { errorHandler, notFound } = require('./middleware/errorHandler');
 
 const app = express();
 app.use(helmet());
-app.use(cors({ origin: config.clientUrl === '*' ? true : [config.clientUrl, 'http://localhost:3000', 'http://localhost:5173'], credentials: true }));
+// CORS fix: allow the configured frontend origin(s), localhost dev origins,
+// and any *.vercel.app deployment (production + previews) so the Vercel
+// frontend never gets blocked by a hard-coded single origin. Requests with
+// no Origin (curl / server-to-server) are allowed; credentials stay on.
+const allowedOrigins = new Set([
+  ...config.clientUrls,
+  'http://localhost:3000',
+  'http://localhost:5173',
+  'https://insurehub.vercel.app',
+]);
+app.use(cors({
+  origin: (origin, cb) => {
+    if (!origin) return cb(null, true);
+    if (allowedOrigins.has(origin)) return cb(null, true);
+    try {
+      const host = new URL(origin).hostname;
+      if (host.endsWith('.vercel.app')) return cb(null, true);
+    } catch { /* fall through to deny */ }
+    return cb(null, false);
+  },
+  credentials: true,
+}));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(morgan('dev'));

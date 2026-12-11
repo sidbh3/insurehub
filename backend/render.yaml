@@ -16,6 +16,8 @@ services:
         value: 10000
       - key: CLIENT_URL
         value: https://insurehub.vercel.app
+      - key: CLIENT_URLS
+        value: https://insurehub.vercel.app
       - key: MONGO_URI
         sync: false
       - key: JWT_ACCESS_SECRET

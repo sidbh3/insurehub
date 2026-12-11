@@ -9,12 +9,12 @@ import Modal from '../components/Modal'
 import EmptyState from '../components/EmptyState'
 import { TableSkeleton } from '../components/Skeleton'
 import { formatINR, formatINRCompact, formatDate } from '../utils/format'
-import { apiClient } from '../services/api'
-import { addPlan, updatePlan, removePlan } from '../store/slices/plansSlice'
-import { updateClaim } from '../store/slices/claimsSlice'
-import { updateQuotation } from '../store/slices/quoteSlice'
-import { PROVIDERS, SAMPLE_LEADS, CATEGORIES, categoryById } from '../data/samplePlans'
-import { genId } from '../utils/auth'
+import { apiClient, normalizeClaim } from '../services/api'
+import { addPlan, updatePlan, removePlan, fetchPlans } from '../store/slices/plansSlice'
+import { updateClaim, fetchClaims } from '../store/slices/claimsSlice'
+import { updateQuotation, fetchQuotations } from '../store/slices/quoteSlice'
+import { fetchPolicies } from '../store/slices/policiesSlice'
+import { PROVIDERS, CATEGORIES, categoryById } from '../data/samplePlans'
 import { useToast } from '../components/Toast'
 
 const TABS = [
@@ -28,62 +28,55 @@ const TABS = [
   { id: 'agents', label: 'Agents', icon: UserCog },
 ]
 
-const MONTHLY_SALES = [
-  { month: 'Jul', premium: 420000, policies: 48 },
-  { month: 'Aug', premium: 510000, policies: 57 },
-  { month: 'Sep', premium: 465000, policies: 52 },
-  { month: 'Oct', premium: 620000, policies: 69 },
-  { month: 'Nov', premium: 710000, policies: 78 },
-  { month: 'Dec', premium: 845000, policies: 93 },
-]
-
-const CLAIMS_TREND = [
-  { month: 'Jul', filed: 12, settled: 10 },
-  { month: 'Aug', filed: 15, settled: 13 },
-  { month: 'Sep', filed: 11, settled: 11 },
-  { month: 'Oct', filed: 18, settled: 15 },
-  { month: 'Nov', filed: 21, settled: 19 },
-  { month: 'Dec', filed: 17, settled: 16 },
-]
-
-const SAMPLE_CUSTOMERS = [
-  { id: 'c1', name: 'Aarav Sharma', email: 'aarav.sharma@example.com', phone: '+91 98765 43210', city: 'Mumbai', policies: 2, joined: '2026-08-14' },
-  { id: 'c2', name: 'Priya Nair', email: 'priya.nair@example.com', phone: '+91 98111 22334', city: 'Delhi', policies: 1, joined: '2026-09-02' },
-  { id: 'c3', name: 'Rohan Mehta', email: 'rohan.mehta@example.com', phone: '+91 99887 76655', city: 'Bengaluru', policies: 3, joined: '2026-07-21' },
-  { id: 'c4', name: 'Sneha Iyer', email: 'sneha.iyer@example.com', phone: '+91 90000 11223', city: 'Chennai', policies: 1, joined: '2026-10-05' },
-  { id: 'c5', name: 'Demo User', email: 'demo@insurehub.in', phone: '+91 98765 00000', city: 'Noida', policies: 3, joined: '2026-12-01' },
-]
-
-const SAMPLE_AGENTS = [
-  { id: 'a1', name: 'Agent User', email: 'agent@insurehub.in', phone: '+91 98765 00002', leads: 5, conversions: 1, status: 'Active' },
-  { id: 'a2', name: 'Kavya Reddy', email: 'kavya.reddy@example.com', phone: '+91 91234 00011', leads: 8, conversions: 3, status: 'Active' },
-  { id: 'a3', name: 'Arjun Patel', email: 'arjun.patel@example.com', phone: '+91 90000 33445', leads: 4, conversions: 0, status: 'Inactive' },
-]
-
 export default function AdminDashboard() {
   const dispatch = useDispatch()
   const { toast } = useToast()
   const [tab, setTab] = useState('overview')
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
+  const [errors, setErrors] = useState({})
 
   const plans = useSelector((s) => s.plans.plans)
   const policies = useSelector((s) => s.policies.list)
   const claims = useSelector((s) => s.claims.list)
   const quotations = useSelector((s) => s.quote.saved)
 
-  const [customers, setCustomers] = useState(SAMPLE_CUSTOMERS)
-  const [agents, setAgents] = useState(SAMPLE_AGENTS)
-  const [leads, setLeads] = useState(SAMPLE_LEADS)
+  // All lists start empty and are loaded from the API. No sample rows.
+  const [customers, setCustomers] = useState([])
+  const [agents, setAgents] = useState([])
+  const [leads, setLeads] = useState([])
+  const [analytics, setAnalytics] = useState(null)
   const [planModal, setPlanModal] = useState(null) // null | {mode:'create'} | {mode:'edit', plan}
   const [agentModal, setAgentModal] = useState(false)
   const [quoteFilter, setQuoteFilter] = useState('All')
 
   useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 600)
-    apiClient.getLeads().then((data) => { if (Array.isArray(data) && data.length) setLeads(data) })
-    return () => clearTimeout(t)
-  }, [])
+    let cancelled = false
+    const load = async () => {
+      setLoading(true)
+      const errs = {}
+      const [leadsRes, customersRes, agentsRes, analyticsRes] = await Promise.allSettled([
+        apiClient.getLeads(), apiClient.getCustomers(), apiClient.getAgents(), apiClient.getAnalytics(),
+      ])
+      if (cancelled) return
+      if (leadsRes.status === 'fulfilled') setLeads(leadsRes.value)
+      else errs.leads = 'Could not load leads — please sign in again.'
+      if (customersRes.status === 'fulfilled') setCustomers(customersRes.value)
+      else errs.customers = 'Could not load customers — please sign in again.'
+      if (agentsRes.status === 'fulfilled') setAgents(agentsRes.value)
+      else errs.agents = 'Could not load agents — please sign in again.'
+      if (analyticsRes.status === 'fulfilled') setAnalytics(analyticsRes.value)
+      else errs.analytics = 'Could not load analytics.'
+      setErrors(errs)
+      dispatch(fetchPlans())
+      dispatch(fetchPolicies())
+      dispatch(fetchClaims())
+      dispatch(fetchQuotations())
+      setLoading(false)
+    }
+    load()
+    return () => { cancelled = true }
+  }, [dispatch])
 
   const stats = useMemo(() => {
     const totalPremium = policies.reduce((s, p) => s + (p.premium || 0), 0)
@@ -104,6 +97,42 @@ export default function AdminDashboard() {
     return Object.entries(counts).map(([name, value]) => ({ name: categoryById(name)?.short || name, value }))
   }, [plans])
 
+  // Charts are built only from real records. With no policies/claims yet
+  // they are empty and labelled as such — never invented sales figures.
+  const monthlySales = useMemo(() => {
+    const byMonth = {}
+    policies.forEach((p) => {
+      const k = (p.createdAt || '').slice(0, 7)
+      if (!k) return
+      byMonth[k] = byMonth[k] || { month: k, premium: 0, policies: 0 }
+      byMonth[k].premium += p.premium || 0
+      byMonth[k].policies += 1
+    })
+    return Object.values(byMonth).sort((a, b) => a.month.localeCompare(b.month)).map((d) => ({
+      ...d,
+      month: new Date(`${d.month}-01`).toLocaleString('en', { month: 'short' }),
+    }))
+  }, [policies])
+
+  const claimsTrend = useMemo(() => {
+    const byMonth = {}
+    claims.forEach((c) => {
+      const k = (c.filedDate || c.createdAt || '').slice(0, 7)
+      if (!k) return
+      byMonth[k] = byMonth[k] || { month: k, filed: 0, settled: 0 }
+      byMonth[k].filed += 1
+      if (c.status === 'Settled') byMonth[k].settled += 1
+    })
+    return Object.values(byMonth).sort((a, b) => a.month.localeCompare(b.month)).map((d) => ({
+      ...d,
+      month: new Date(`${d.month}-01`).toLocaleString('en', { month: 'short' }),
+    }))
+  }, [claims])
+
+  const reloadLeads = async () => {
+    try { setLeads(await apiClient.getLeads()) } catch { setErrors((e) => ({ ...e, leads: 'Could not load leads — please sign in again.' })) }
+  }
+
   const filteredQuotations = quotations.filter((q) => quoteFilter === 'All' || q.category === quoteFilter)
   const filteredCustomers = customers.filter((c) =>
     !search || `${c.name} ${c.email} ${c.city}`.toLowerCase().includes(search.toLowerCase()),
@@ -114,9 +143,9 @@ export default function AdminDashboard() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-brand-navy sm:text-3xl">Admin Dashboard</h1>
-          <p className="mt-1 text-sm text-slate-500">Sales, customers, plans, quotations, policies, claims and agents — sample data when the API is unavailable.</p>
+          <p className="mt-1 text-sm text-slate-500">Sales, customers, plans, quotations, policies, claims and agents — live data from the API. Empty lists mean no records yet.</p>
         </div>
-        <span className="badge-sample">Admin role • Sample data</span>
+        <span className="badge-sample">Admin role</span>
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[220px_1fr]">
@@ -141,7 +170,7 @@ export default function AdminDashboard() {
                 {[
                   { label: 'Total Customers', value: stats.customers },
                   { label: 'Active Policies', value: stats.policies },
-                  { label: 'Premium Collected (sample)', value: formatINR(stats.totalPremium) },
+                  { label: 'Premium Collected', value: formatINR(stats.totalPremium) },
                   { label: 'Pending Claims', value: stats.pendingClaims },
                 ].map((s) => (
                   <div key={s.label} className="card p-5">
@@ -150,10 +179,15 @@ export default function AdminDashboard() {
                   </div>
                 ))}
               </div>
+              {errors.analytics && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{errors.analytics}</p>}
               <div className="grid gap-6 lg:grid-cols-2">
                 <div className="card p-5">
-                  <h2 className="font-bold text-brand-navy">Monthly Sales (sample)</h2>
-                  <div className="mt-3"><MonthlySalesChart data={MONTHLY_SALES} /></div>
+                  <h2 className="font-bold text-brand-navy">Monthly Sales</h2>
+                  {monthlySales.length === 0 ? (
+                    <p className="mt-3 text-sm text-slate-500">Sample chart — no sales data yet. Sales will appear here once policies are purchased.</p>
+                  ) : (
+                    <div className="mt-3"><MonthlySalesChart data={monthlySales} /></div>
+                  )}
                 </div>
                 <div className="card p-5">
                   <h2 className="font-bold text-brand-navy">Plans by Category</h2>
@@ -161,8 +195,12 @@ export default function AdminDashboard() {
                 </div>
               </div>
               <div className="card p-5">
-                <h2 className="font-bold text-brand-navy">Claims Trend (sample)</h2>
-                <div className="mt-3"><ClaimsTrendChart data={CLAIMS_TREND} /></div>
+                <h2 className="font-bold text-brand-navy">Claims Trend</h2>
+                {claimsTrend.length === 0 ? (
+                  <p className="mt-3 text-sm text-slate-500">Sample chart — no claims data yet.</p>
+                ) : (
+                  <div className="mt-3"><ClaimsTrendChart data={claimsTrend} /></div>
+                )}
               </div>
             </div>
           )}
@@ -176,7 +214,11 @@ export default function AdminDashboard() {
                   <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search customers…" className="input !w-64 !pl-9" />
                 </div>
               </div>
-              {loading ? <div className="p-5"><TableSkeleton /></div> : (
+              {loading ? <div className="p-5"><TableSkeleton /></div> : errors.customers ? (
+                <p className="p-5 text-sm text-red-600">{errors.customers}</p>
+              ) : filteredCustomers.length === 0 ? (
+                <div className="p-5"><EmptyState title="No customers yet" description="Customers who register will appear here." icon="inbox" /></div>
+              ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[640px] text-sm">
                     <thead><tr className="border-b bg-slate-50 text-left text-slate-500"><th className="px-5 py-3">Customer</th><th className="px-5 py-3">Contact</th><th className="px-5 py-3">City</th><th className="px-5 py-3">Policies</th><th className="px-5 py-3">Joined</th></tr></thead>
@@ -232,7 +274,11 @@ export default function AdminDashboard() {
                     </div>
                     <div className="flex shrink-0 gap-1.5">
                       <button onClick={() => setPlanModal({ mode: 'edit', plan: p })} className="rounded-lg border border-slate-300 p-2 text-slate-500 hover:border-blue-400 hover:text-blue-600" aria-label="Edit plan"><Pencil className="h-4 w-4" /></button>
-                      <button onClick={() => { dispatch(removePlan(p.id)); apiClient.post('/plans/delete', { id: p.id }); toast(`Plan "${p.name}" deactivated (demo).`, 'info') }} className="rounded-lg border border-slate-300 p-2 text-slate-500 hover:border-red-400 hover:text-red-500" aria-label="Deactivate plan"><Trash2 className="h-4 w-4" /></button>
+                      <button onClick={async () => {
+                        const res = await apiClient.del(`/plans/${p.id}`)
+                        if (res.ok) { dispatch(removePlan(p.id)); toast(`Plan "${p.name}" deleted.`, 'info') }
+                        else toast(res.error || 'Could not delete the plan.', 'error')
+                      }} className="rounded-lg border border-slate-300 p-2 text-slate-500 hover:border-red-400 hover:text-red-500" aria-label="Delete plan"><Trash2 className="h-4 w-4" /></button>
                     </div>
                   </div>
                 ))}
@@ -265,7 +311,11 @@ export default function AdminDashboard() {
                           <td className="px-5 py-3.5">
                             <select
                               value={q.status}
-                              onChange={(e) => { dispatch(updateQuotation({ id: q.id, status: e.target.value })); toast(`Quotation marked ${e.target.value}.`) }}
+                              onChange={async (e) => {
+                                const res = await apiClient.patch(`/quotations/${q.id}/status`, { status: e.target.value })
+                                if (res.ok) { dispatch(updateQuotation({ id: q.id, status: e.target.value })); toast(`Quotation marked ${e.target.value}.`) }
+                                else toast(res.error || 'Could not update the quotation.', 'error')
+                              }}
                               className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs font-semibold"
                             >
                               <option>Pending</option><option>Contacted</option><option>Converted</option><option>Not Interested</option>
@@ -274,11 +324,16 @@ export default function AdminDashboard() {
                           <td className="px-5 py-3.5">
                             <select
                               value={q.assignedAgent || ''}
-                              onChange={(e) => { dispatch(updateQuotation({ id: q.id, assignedAgent: e.target.value })); toast(e.target.value ? `Assigned to ${e.target.value}.` : 'Agent unassigned.', 'info') }}
+                              onChange={async (e) => {
+                                if (!e.target.value) { dispatch(updateQuotation({ id: q.id, assignedAgent: '' })); return }
+                                const res = await apiClient.post(`/quotations/${q.id}/assign`, { agentId: e.target.value })
+                                if (res.ok) { dispatch(updateQuotation({ id: q.id, assignedAgent: e.target.value })); toast('Agent assigned.') }
+                                else toast(res.error || 'Could not assign an agent.', 'error')
+                              }}
                               className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs font-semibold"
                             >
                               <option value="">Unassigned</option>
-                              {agents.map((a) => <option key={a.id} value={a.name}>{a.name}</option>)}
+                              {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                             </select>
                           </td>
                         </tr>
@@ -335,13 +390,16 @@ export default function AdminDashboard() {
                           <td className="px-5 py-3.5">
                             <select
                               value={c.status}
-                              onChange={(e) => {
-                                const next = { ...c, status: e.target.value, timeline: c.timeline.map((t) => ({ ...t, done: t.done || e.target.value === 'Approved' || e.target.value === 'Settled' })) }
-                                dispatch(updateClaim(next)); apiClient.put(`/claims/${c.id}`, next); toast(`Claim ${c.refNo} updated to ${e.target.value}.`)
+                              onChange={async (e) => {
+                                const res = await apiClient.patch(`/claims/${c.id}/status`, { status: e.target.value })
+                                if (res.ok) {
+                                  const next = normalizeClaim(res.data?.data || { ...c, status: e.target.value }, policies)
+                                  dispatch(updateClaim(next)); toast(`Claim ${c.refNo} updated to ${e.target.value}.`)
+                                } else toast(res.error || 'Could not update the claim.', 'error')
                               }}
                               className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs font-semibold"
                             >
-                              <option>Filed</option><option>Under Review</option><option>Approved</option><option>Settled</option><option>Rejected</option>
+                              <option>Submitted</option><option>Under Review</option><option>Documents Required</option><option>Approved</option><option>Settled</option><option>Rejected</option>
                             </select>
                           </td>
                         </tr>
@@ -360,7 +418,10 @@ export default function AdminDashboard() {
                 <button onClick={() => setAgentModal(true)} className="btn-primary !py-2 text-xs"><Plus className="h-4 w-4" /> Create Agent</button>
               </div>
               <div className="grid gap-4 md:grid-cols-2">
-                {agents.map((a) => (
+                {loading ? <div className="md:col-span-2"><TableSkeleton rows={2} /></div>
+                : errors.agents ? <p className="md:col-span-2 text-sm text-red-600">{errors.agents}</p>
+                : agents.length === 0 ? <div className="md:col-span-2"><EmptyState title="No agents yet" description="Agents are created from registered user accounts via the API." icon="inbox" /></div>
+                : agents.map((a) => (
                   <div key={a.id} className="card p-5">
                     <div className="flex items-start justify-between">
                       <div>
@@ -371,7 +432,13 @@ export default function AdminDashboard() {
                     </div>
                     <p className="mt-3 text-sm text-slate-600">Leads: <strong>{a.leads}</strong> • Conversions: <strong>{a.conversions}</strong></p>
                     <button
-                      onClick={() => { setAgents(agents.map((x) => (x.id === a.id ? { ...x, leads: x.leads + 1 } : x))); toast(`A lead from the pool was assigned to ${a.name}.`) }}
+                      onClick={async () => {
+                        const next = leads.find((l) => l.status === 'New' && !l.assignedAgent)
+                        if (!next) { toast('No unassigned new leads to assign.', 'info'); return }
+                        const res = await apiClient.patch(`/leads/${next.id}`, { assignedAgent: a.id })
+                        if (res.ok) { await reloadLeads(); toast(`Lead ${next.name} assigned to ${a.name}.`) }
+                        else toast(res.error || 'Could not assign the lead.', 'error')
+                      }}
                       className="btn-secondary mt-3 !py-2 text-xs"
                     >
                       Assign Lead
@@ -382,14 +449,20 @@ export default function AdminDashboard() {
               <div className="card mt-4 p-5">
                 <h3 className="font-bold text-brand-navy">Lead pool ({leads.length})</h3>
                 <p className="mt-1 text-sm text-slate-500">Unassigned and in-progress leads agents can work on.</p>
+                {errors.leads ? (
+                  <p className="mt-3 text-sm text-red-600">{errors.leads}</p>
+                ) : leads.length === 0 ? (
+                  <div className="mt-3"><EmptyState title="No leads yet" description="Leads appear here when customers request quotes." icon="inbox" /></div>
+                ) : (
                 <ul className="mt-3 space-y-2 text-sm">
                   {leads.map((l) => (
                     <li key={l.id} className="flex flex-wrap justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2">
-                      <span><strong>{l.name}</strong> — {l.planInterest} ({l.category})</span>
+                      <span><strong>{l.name}</strong> — {l.planInterest || l.category || 'General enquiry'}</span>
                       <span className="font-semibold text-slate-500">{l.status}</span>
                     </li>
                   ))}
                 </ul>
+                )}
               </div>
             </div>
           )}
@@ -399,15 +472,18 @@ export default function AdminDashboard() {
       <PlanFormModal
         modal={planModal}
         onClose={() => setPlanModal(null)}
-        onSave={(plan) => {
+        onSave={async (plan) => {
           if (planModal.mode === 'create') {
-            dispatch(addPlan({ ...plan, id: genId('p') }))
-            apiClient.post('/plans', plan)
-            toast(`Plan "${plan.name}" created (demo).`)
+            const res = await apiClient.post('/plans', plan)
+            if (res.ok) {
+              const created = res.data?.data || plan
+              dispatch(addPlan({ ...created, id: created.id || created._id }))
+              toast(`Plan "${plan.name}" created.`)
+            } else toast(res.error || 'Could not create the plan.', 'error')
           } else {
-            dispatch(updatePlan(plan))
-            apiClient.put(`/plans/${plan.id}`, plan)
-            toast(`Plan "${plan.name}" updated (demo).`)
+            const res = await apiClient.put(`/plans/${plan.id}`, plan)
+            if (res.ok) { dispatch(updatePlan(plan)); toast(`Plan "${plan.name}" updated.`) }
+            else toast(res.error || 'Could not update the plan.', 'error')
           }
           setPlanModal(null)
         }}
@@ -415,9 +491,11 @@ export default function AdminDashboard() {
       <AgentFormModal
         open={agentModal}
         onClose={() => setAgentModal(false)}
-        onSave={(agent) => {
-          setAgents([{ ...agent, id: genId('a'), leads: 0, conversions: 0, status: 'Active' }, ...agents])
-          toast(`Agent ${agent.name} created (demo).`)
+        onSave={async (agent) => {
+          // The API creates an agent only from an existing user id
+          // (POST /agents { userId }). There is no name/email agent
+          // creation endpoint, so this cannot be completed from here.
+          toast('Agent creation needs an existing user account — the API has no name/email agent endpoint yet. Register the user first, then create the agent from their user id.', 'error')
           setAgentModal(false)
         }}
       />

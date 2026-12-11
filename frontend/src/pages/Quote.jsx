@@ -6,8 +6,7 @@ import { QUOTE_FORMS } from '../components/QuoteForms'
 import CategoryCards from '../components/CategoryCards'
 import { CATEGORIES, categoryById, SAMPLE_PLANS } from '../data/samplePlans'
 import { setCategory, saveDraft, addQuotation } from '../store/slices/quoteSlice'
-import { apiClient } from '../services/api'
-import { genId } from '../utils/auth'
+import { apiClient, normalizeQuotation } from '../services/api'
 import { useToast } from '../components/Toast'
 import { formatINR } from '../utils/format'
 
@@ -41,23 +40,18 @@ export default function Quote() {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  const handleGetQuotes = () => {
-    const quotation = {
-      id: genId('q'),
-      category,
-      planName: 'Best matching plans',
-      premium: 0,
-      coverage: Number(formData?.coverage) || 0,
-      name: formData?.fullName || formData?.businessName || 'Guest',
-      mobile: formData?.mobile || '',
-      city: formData?.city || formData?.destination || '',
-      createdAt: new Date().toISOString().slice(0, 10),
-      status: 'Pending',
-      details: formData,
+  const handleGetQuotes = async () => {
+    const res = await apiClient.post('/quotations', { category, formData })
+    if (res.ok) {
+      const saved = normalizeQuotation(res.data?.data || res.data)
+      saved.planName = 'Best matching plans'
+      dispatch(addQuotation(saved))
+      toast('Quotation saved. Here are your matching plans.')
+    } else if (res.status === 401) {
+      toast('Sign in to save this quotation — showing matching plans anyway.', 'info')
+    } else {
+      toast(res.error || 'Could not save the quotation — showing matching plans anyway.', 'error')
     }
-    dispatch(addQuotation(quotation))
-    apiClient.post('/quotations', quotation)
-    toast('Quotation saved. Here are your matching plans.')
     navigate(`/compare?category=${category}`)
   }
 
@@ -113,7 +107,7 @@ export default function Quote() {
           <div className="card p-6 sm:p-8">
             <Form onSubmit={handleFormSubmit} defaultValues={{ ...draft, ...prefill }} />
             <p className="mt-4 text-center text-xs text-slate-400">
-              By continuing you agree to InsureHub's demo terms. Your details are stored locally in this demo.
+              By continuing you agree to InsureHub's terms. Your details are sent to the API to save this quotation.
             </p>
           </div>
         ) : (

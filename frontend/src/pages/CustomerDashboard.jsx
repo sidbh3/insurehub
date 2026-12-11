@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
 import { useForm } from 'react-hook-form'
@@ -8,15 +8,17 @@ import {
 } from 'lucide-react'
 import { formatINR, formatINRCompact, formatDate, daysUntil } from '../utils/format'
 import { downloadPolicyPdf } from '../utils/pdf'
-import { renewPolicy } from '../store/slices/policiesSlice'
-import { addClaim } from '../store/slices/claimsSlice'
+import { updatePolicy, fetchPolicies } from '../store/slices/policiesSlice'
+import { addClaim, fetchClaims } from '../store/slices/claimsSlice'
 import { updateProfile } from '../store/slices/authSlice'
-import { updateQuotation, removeQuotation } from '../store/slices/quoteSlice'
-import { genId, genClaimRef, saveLocal } from '../utils/auth'
-import { apiClient } from '../services/api'
+import { updateQuotation, removeQuotation, fetchQuotations } from '../store/slices/quoteSlice'
+import { fetchPlans } from '../store/slices/plansSlice'
+import { saveLocal } from '../utils/auth'
+import { apiClient, normalizeClaim, normalizePolicy } from '../services/api'
 import { useToast } from '../components/Toast'
 import EmptyState from '../components/EmptyState'
-import { CATEGORIES, categoryById } from '../data/samplePlans'
+import { TableSkeleton } from '../components/Skeleton'
+import { CATEGORIES, categoryById, planById } from '../data/samplePlans'
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -29,6 +31,8 @@ const TABS = [
 
 const CLAIM_STATUS_STYLES = {
   Filed: 'bg-blue-100 text-blue-800',
+  Submitted: 'bg-blue-100 text-blue-800',
+  'Documents Required': 'bg-amber-100 text-amber-800',
   'Under Review': 'bg-amber-100 text-amber-800',
   Approved: 'bg-emerald-100 text-emerald-800',
   Settled: 'bg-emerald-100 text-emerald-800',
@@ -42,8 +46,29 @@ export default function CustomerDashboard() {
   const { toast } = useToast()
   const { user } = useSelector((s) => s.auth)
   const policies = useSelector((s) => s.policies.list)
+  const policiesLoading = useSelector((s) => s.policies.loading)
+  const policiesError = useSelector((s) => s.policies.error)
   const claims = useSelector((s) => s.claims.list)
+  const claimsError = useSelector((s) => s.claims.error)
   const quotations = useSelector((s) => s.quote.saved)
+  const quotationsError = useSelector((s) => s.quote.error)
+  const dataError = policiesError || claimsError || quotationsError
+
+  // Load the signed-in user's own data from the API. A new user gets
+  // empty lists — never sample rows belonging to someone else.
+  useEffect(() => {
+    if (!user?.id) return
+    dispatch(fetchPlans())
+    dispatch(fetchPolicies())
+    dispatch(fetchClaims())
+    dispatch(fetchQuotations())
+  }, [dispatch, user?.id])
+
+  const reload = () => {
+    dispatch(fetchPolicies())
+    dispatch(fetchClaims())
+    dispatch(fetchQuotations())
+  }
 
   const [claimFormOpen, setClaimFormOpen] = useState(false)
   const [claimDocs, setClaimDocs] = useState([])
@@ -67,11 +92,23 @@ export default function CustomerDashboard() {
     [policies],
   )
 
-  const handleRenew = (policy) => {
-    dispatch(renewPolicy({ id: policy.id }))
-    apiClient.put(`/policies/${policy.id}/renew`, policy)
-    toast(`Policy ${policy.policyNo} renewed (demo mock payment). New expiry updated.`)
+  const handleRenew = async (policy) => {
+    const res = await apiClient.post(`/renewals/${policy.id}/renew`, {})
+    if (res.ok) {
+      const updated = normalizePolicy(res.data?.data || res.data)
+      dispatch(updatePolicy(updated))
+      toast(`Policy ${policy.policyNo} renewed. New expiry ${updated.endDate}.`)
+    } else {
+      toast(res.error || 'Renewal failed. Please try again.', 'error')
+    }
   }
+
+  const loadError = dataError ? (
+    <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+      Could not load your data — please sign in again.{' '}
+      <button onClick={reload} className="font-bold underline">Retry</button>
+    </div>
+  ) : null
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
@@ -85,6 +122,7 @@ export default function CustomerDashboard() {
         <Link to="/compare" className="btn-primary">Buy New Policy</Link>
       </div>
 
+      {loadError}
       <div className="mt-6 grid gap-6 lg:grid-cols-[240px_1fr]">
         {/* Sidebar */}
         <aside className="card h-fit p-3 lg:sticky lg:top-24">
@@ -110,7 +148,7 @@ export default function CustomerDashboard() {
 
         <div className="min-w-0">
           {tab === 'overview' && (
-            <OverviewTab stats={stats} policies={policies} claims={claims} setTab={setTab} />
+            <OverviewTab stats={stats} policies={policies} claims={claims} setTab={setTab} loading={policiesLoading} />
           )}
           {tab === 'policies' && (
             <PoliciesTab policies={policies} onRenew={handleRenew} />
@@ -147,7 +185,10 @@ function StatCard({ icon: Icon, label, value, sub, color }) {
   )
 }
 
-function OverviewTab({ stats, policies, claims, setTab }) {
+function OverviewTab({ stats, policies, claims, setTab, loading }) {
+  if (loading && policies.length === 0 && claims.length === 0) {
+    return <div className="card p-5"><TableSkeleton rows={4} /></div>
+  }
   return (
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -215,12 +256,15 @@ function PoliciesTab({ policies, onRenew }) {
     <div className="space-y-4">
       {policies.map((p) => {
         const d = daysUntil(p.endDate)
+        const plan = planById(p.planId)
+        const provider = p.provider || plan?.provider || ''
+        const category = p.category || plan?.category || ''
         return (
           <div key={p.id} className="card p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="font-bold text-brand-navy">{p.planName}</p>
-                <p className="text-sm text-slate-500">{p.provider} • {categoryById(p.category)?.label || p.category}</p>
+                <p className="text-sm text-slate-500">{provider}{category ? ` • ${categoryById(category)?.label || category}` : ''}</p>
                 <p className="mt-1 text-xs text-slate-400">Policy No: {p.policyNo}</p>
               </div>
               <span className={`rounded-full px-3 py-1 text-xs font-bold ${p.status === 'Active' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>{p.status}</span>
@@ -254,7 +298,7 @@ function RenewalsTab({ policies, onRenew }) {
     <div className="space-y-4">
       <div className="card p-5">
         <h2 className="font-bold text-brand-navy">Renewals due soon</h2>
-        <p className="mt-1 text-sm text-slate-500">Policies expiring within 60 days — or already past their end date. Renewal uses a mock payment in demo mode and extends the policy by its term.</p>
+        <p className="mt-1 text-sm text-slate-500">Policies expiring within 60 days — or already past their end date. Renewal extends the policy by its term (test mode, no real payment).</p>
       </div>
       {due.length === 0 ? (
         <EmptyState title="No renewals due" description="Nothing is expiring in the next 60 days. You're all covered!" icon="inbox" />
@@ -272,7 +316,7 @@ function RenewalsTab({ policies, onRenew }) {
               </div>
               <div className="flex items-center gap-3">
                 <span className="font-extrabold text-brand-navy">{formatINR(p.premium)}/yr</span>
-                <button onClick={() => onRenew(p)} className="btn-primary !py-2 text-xs"><RefreshCw className="h-3.5 w-3.5" /> Renew (Mock Payment)</button>
+                <button onClick={() => onRenew(p)} className="btn-primary !py-2 text-xs"><RefreshCw className="h-3.5 w-3.5" /> Renew Now</button>
               </div>
             </div>
           )
@@ -296,26 +340,23 @@ function ClaimsTab({ claims, policies, open, setOpen, docs, setDocs }) {
   const [expanded, setExpanded] = useState(claims[0]?.id || null)
   const { register, handleSubmit, reset, formState: { errors } } = useForm()
 
-  const submitClaim = (data) => {
-    const claim = {
-      id: genId('clm'),
-      refNo: genClaimRef(),
-      policyNo: data.policyNo,
-      planName: policies.find((p) => p.policyNo === data.policyNo)?.planName || '—',
-      type: data.type,
-      amount: Number(data.amount) || 0,
-      status: 'Filed',
-      filedDate: new Date().toISOString().slice(0, 10),
-      documents: docs,
-      timeline: [
-        { label: 'Claim filed', date: new Date().toISOString().slice(0, 10), done: true },
-        { label: 'Documents verified', date: 'Pending', done: false },
-        { label: 'Surveyor inspection', date: 'Pending', done: false },
-        { label: 'Amount settled', date: 'Pending', done: false },
-      ],
+  const submitClaim = async (data) => {
+    const policy = policies.find((p) => p.id === data.policyId)
+    if (!policy) {
+      toast('Select a policy for this claim.', 'error')
+      return
     }
+    const res = await apiClient.post('/claims', {
+      policyId: policy.id,
+      amount: Number(data.amount) || 0,
+      description: `${data.type} — ${data.description} (incident ${data.incidentDate})`,
+    })
+    if (!res.ok) {
+      toast(res.error || 'Could not file the claim. Please try again.', 'error')
+      return
+    }
+    const claim = normalizeClaim(res.data?.data || res.data, policies)
     dispatch(addClaim(claim))
-    apiClient.post('/claims', claim)
     toast(`Claim filed successfully. Reference: ${claim.refNo}`)
     setDocs([])
     reset()
@@ -338,11 +379,11 @@ function ClaimsTab({ claims, policies, open, setOpen, docs, setDocs }) {
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="label">Policy</label>
-              <select className="input" {...register('policyNo', { required: 'Select a policy' })}>
+              <select className="input" {...register('policyId', { required: 'Select a policy' })}>
                 <option value="">Select policy</option>
-                {policies.map((p) => <option key={p.id} value={p.policyNo}>{p.policyNo} — {p.planName}</option>)}
+                {policies.map((p) => <option key={p.id} value={p.id}>{p.policyNo} — {p.planName}</option>)}
               </select>
-              {errors.policyNo && <p className="mt-1 text-xs font-medium text-red-600">{errors.policyNo.message}</p>}
+              {errors.policyId && <p className="mt-1 text-xs font-medium text-red-600">{errors.policyId.message}</p>}
             </div>
             <div>
               <label className="label">Claim type</label>
@@ -482,8 +523,14 @@ function ProfileTab({ user, saved, setSaved }) {
   })
   const pwForm = useForm()
 
-  const saveProfile = (data) => {
-    dispatch(updateProfile(data))
+  const saveProfile = async (data) => {
+    const res = await apiClient.put('/users/profile', data)
+    if (res.ok) {
+      dispatch(updateProfile(res.data?.user || data))
+    } else {
+      dispatch(updateProfile(data))
+      toast('Profile saved locally — the server could not be reached.', 'info')
+    }
     saveLocal('profile', data)
     setSaved(true)
     toast('Profile updated successfully.')
@@ -495,7 +542,7 @@ function ProfileTab({ user, saved, setSaved }) {
       toast('New passwords do not match.', 'error')
       return
     }
-    toast('Password changed (demo — stored locally only).')
+    toast('Password change is not supported by the API yet — use "Forgot password" on the login page to reset it.', 'info')
     pwForm.reset()
   }
 

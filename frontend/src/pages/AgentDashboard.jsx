@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { useSelector } from 'react-redux'
+import { useDispatch, useSelector } from 'react-redux'
 import { Mail, Phone, Users, TrendingUp, CheckCircle2, Clock, FileText } from 'lucide-react'
-import { SAMPLE_LEADS, categoryById } from '../data/samplePlans'
+import { categoryById } from '../data/samplePlans'
 import { apiClient } from '../services/api'
+import { fetchQuotations } from '../store/slices/quoteSlice'
 import { formatDate } from '../utils/format'
 import { useToast } from '../components/Toast'
 import EmptyState from '../components/EmptyState'
@@ -19,27 +20,38 @@ const STATUS_STYLE = {
 }
 
 export default function AgentDashboard() {
+  const dispatch = useDispatch()
   const { toast } = useToast()
   const { user } = useSelector((s) => s.auth)
   const quotations = useSelector((s) => s.quote.saved)
-  const [leads, setLeads] = useState(SAMPLE_LEADS)
+  // Leads start empty and come from the API only — no sample leads.
+  const [leads, setLeads] = useState([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const [statusFilter, setStatusFilter] = useState('All')
 
   useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 500)
-    apiClient.getLeads().then((data) => { if (Array.isArray(data) && data.length) setLeads(data) })
-    return () => clearTimeout(t)
-  }, [])
+    let cancelled = false
+    apiClient.getLeads()
+      .then((data) => { if (!cancelled) setLeads(data) })
+      .catch(() => { if (!cancelled) setLoadError('Could not load leads — please sign in again.') })
+      .finally(() => { if (!cancelled) setLoading(false) })
+    dispatch(fetchQuotations())
+    return () => { cancelled = true }
+  }, [dispatch])
 
   const conversions = leads.filter((l) => l.status === 'Converted').length
   const pending = leads.filter((l) => !['Converted', 'Not Interested'].includes(l.status)).length
   const filtered = leads.filter((l) => statusFilter === 'All' || l.status === statusFilter)
 
-  const updateStatus = (id, status) => {
-    setLeads(leads.map((l) => (l.id === id ? { ...l, status } : l)))
-    apiClient.put(`/leads/${id}`, { status })
-    toast(`Lead status updated to ${status}.`)
+  const updateStatus = async (id, status) => {
+    const res = await apiClient.patch(`/leads/${id}/status`, { status })
+    if (res.ok) {
+      setLeads(leads.map((l) => (l.id === id ? { ...l, status } : l)))
+      toast(`Lead status updated to ${status}.`)
+    } else {
+      toast(res.error || 'Could not update the lead.', 'error')
+    }
   }
 
   return (
@@ -49,8 +61,12 @@ export default function AgentDashboard() {
           <h1 className="text-2xl font-extrabold tracking-tight text-brand-navy sm:text-3xl">Agent Dashboard</h1>
           <p className="mt-1 text-sm text-slate-500">Welcome, {user?.name || 'Agent'} — work your assigned leads and track conversions.</p>
         </div>
-        <span className="badge-sample">Agent role • Sample data</span>
+        <span className="badge-sample">Agent role</span>
       </div>
+
+      {loadError && (
+        <p className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{loadError}</p>
+      )}
 
       <div className="mt-6 grid gap-4 sm:grid-cols-3">
         <div className="card p-5">
@@ -82,7 +98,7 @@ export default function AgentDashboard() {
           {loading ? (
             <div className="p-5"><TableSkeleton /></div>
           ) : filtered.length === 0 ? (
-            <div className="p-5"><EmptyState title="No leads in this status" description="Try a different status filter." icon="inbox" /></div>
+            <div className="p-5"><EmptyState title="No leads in this status" description="Leads appear here when customers request quotes." icon="inbox" /></div>
           ) : (
             <div className="divide-y divide-slate-100">
               {filtered.map((lead) => (
@@ -90,7 +106,7 @@ export default function AgentDashboard() {
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <p className="font-bold text-brand-navy">{lead.name}</p>
-                      <p className="text-sm text-slate-500">{lead.planInterest} • {categoryById(lead.category)?.label || lead.category}</p>
+                      <p className="text-sm text-slate-500">{lead.planInterest || 'General enquiry'} • {categoryById(lead.category)?.label || lead.category || '—'}</p>
                       <p className="mt-1 text-xs text-slate-400">Source: {lead.source} • Added {formatDate(lead.createdAt)}</p>
                       {lead.notes && <p className="mt-1.5 text-sm italic text-slate-500">“{lead.notes}”</p>}
                     </div>
@@ -98,7 +114,7 @@ export default function AgentDashboard() {
                   </div>
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     <a href={`mailto:${lead.email}`} className="btn-secondary !px-3 !py-1.5 text-xs"><Mail className="h-3.5 w-3.5" /> {lead.email}</a>
-                    <a href={`tel:${lead.phone.replace(/\s/g, '')}`} className="btn-secondary !px-3 !py-1.5 text-xs"><Phone className="h-3.5 w-3.5" /> {lead.phone}</a>
+                    <a href={`tel:${(lead.phone || '').replace(/\s/g, '')}`} className="btn-secondary !px-3 !py-1.5 text-xs"><Phone className="h-3.5 w-3.5" /> {lead.phone}</a>
                     <select
                       value={lead.status}
                       onChange={(e) => updateStatus(lead.id, e.target.value)}

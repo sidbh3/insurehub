@@ -6,8 +6,7 @@ import { Check, ChevronLeft, ChevronRight, CreditCard, FileText, ShieldCheck, Up
 import { planById, providerByName } from '../data/samplePlans'
 import { formatINR, formatINRCompact, formatDate } from '../utils/format'
 import { addPolicy } from '../store/slices/policiesSlice'
-import { apiClient } from '../services/api'
-import { genId, genPolicyNo } from '../utils/auth'
+import { apiClient, normalizePolicy } from '../services/api'
 import { downloadPolicyPdf } from '../utils/pdf'
 import { useToast } from '../components/Toast'
 import EmptyState from '../components/EmptyState'
@@ -58,35 +57,60 @@ export default function Purchase() {
     if (files.length) toast(`${files.length} document(s) attached (names stored in demo).`)
   }
 
-  const handlePayment = () => {
+  const handlePayment = async () => {
+    if (!isAuthenticated) {
+      toast('Please sign in to buy a policy — your policy is saved to your account.', 'error')
+      navigate('/login')
+      return
+    }
     setPaying(true)
-    setTimeout(() => {
-      const start = new Date()
-      const end = new Date()
-      end.setFullYear(end.getFullYear() + (plan.durationYears || 1))
-      const policy = {
-        id: genId('pol'),
-        policyNo: genPolicyNo(plan.category),
+    try {
+      // Test-mode payment first (Razorpay stub — no real charge).
+      const payRes = await apiClient.post('/payments', { amount: total, method: 'razorpay' })
+      if (!payRes.ok) {
+        toast(payRes.error || 'Test payment could not be started.', 'error')
+        setPaying(false)
+        return
+      }
+      const order = payRes.data?.order || {}
+      const verifyRes = await apiClient.post('/payments/verify', {
+        razorpay_order_id: order.id,
+        razorpay_payment_id: `pay_test_${Date.now().toString(36)}`,
+        paymentId: payRes.data?.data?.id,
+      })
+      if (!verifyRes.ok) {
+        toast(verifyRes.error || 'Test payment verification failed.', 'error')
+        setPaying(false)
+        return
+      }
+      // Only after the payment verifies does the policy exist.
+      const policyRes = await apiClient.post('/policies', {
         planId: plan.id,
-        planName: plan.name,
-        provider: plan.provider,
-        category: plan.category,
         premium: plan.premium,
         coverage: plan.coverage,
-        startDate: start.toISOString().slice(0, 10),
-        endDate: end.toISOString().slice(0, 10),
-        status: 'Active',
-        holderName: formValues.fullName || user?.name || 'Demo User',
-        documents: docs,
-        paymentRef: `PAY-TEST-${Math.floor(100000 + Math.random() * 900000)}`,
+        startDate: new Date().toISOString().slice(0, 10),
+        paymentId: payRes.data?.data?.id,
+      })
+      if (!policyRes.ok) {
+        toast(policyRes.error || 'Payment went through but the policy could not be created. Contact support with your payment reference.', 'error')
+        setPaying(false)
+        return
       }
+      const policy = normalizePolicy(policyRes.data?.data || policyRes.data)
+      // Keep the catalogue details the API does not return.
+      policy.provider = plan.provider
+      policy.category = plan.category
+      policy.holderName = formValues.fullName || user?.name || ''
+      policy.paymentRef = order.id || ''
       dispatch(addPolicy(policy))
-      apiClient.post('/policies', policy)
       setCreatedPolicy(policy)
-      setPaying(false)
       setStep(6)
       toast('Payment successful (TEST MODE). Your sample policy is ready!')
-    }, 1600)
+    } catch {
+      toast('Something went wrong with the test payment. No policy was created.', 'error')
+    } finally {
+      setPaying(false)
+    }
   }
 
   return (

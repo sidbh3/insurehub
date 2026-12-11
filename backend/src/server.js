@@ -17,7 +17,7 @@ const allowedOrigins = new Set([
   ...config.clientUrls,
   'http://localhost:3000',
   'http://localhost:5173',
-  'https://insurehub.vercel.app',
+  'https://insurehub-gules.vercel.app',
 ]);
 app.use(cors({
   origin: (origin, cb) => {

@@ -7,7 +7,7 @@ module.exports = {
   jwtAccessExpires: '15m',
   jwtRefreshExpires: '7d',
   clientUrl: process.env.CLIENT_URL || 'http://localhost:3000',
-  // Comma-separated allowlist, e.g. https://insurehub.vercel.app,https://insurehub-xyz.vercel.app
+  // Comma-separated allowlist, e.g. https://insurehub-gules.vercel.app,https://insurehub-xyz.vercel.app
   // Vercel preview/production domains (*.vercel.app) are also allowed in server.js.
   clientUrls: (process.env.CLIENT_URLS || process.env.CLIENT_URL || 'http://localhost:3000')
     .split(',').map((s) => s.trim()).filter(Boolean),

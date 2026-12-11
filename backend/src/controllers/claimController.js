@@ -3,14 +3,23 @@ const { store, newId } = require('../store/memoryStore');
 const { ApiError, asyncHandler } = require('../middleware/errorHandler');
 const { paginate } = require('../utils/pagination');
 const { uploadFile } = require('../utils/cloudinary');
+const mongoose = require('mongoose');
 const Claim = require('../models/Claim');
+const Policy = require('../models/Policy');
 function claimNumber(){ return `CLM-${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2,5).toUpperCase()}`; }
 const createClaim = asyncHandler(async (req, res) => {
   const { policyId, amount, description } = req.body;
   if (!policyId || !amount || !description) throw new ApiError(400, 'policyId, amount and description are required');
   const docs = [];
   if (req.files) for (const f of req.files) { const up = await uploadFile(f.path); docs.push(up.url); }
-  const data = { user: req.user.id, policy: policyId, claimNumber: claimNumber(), amount: Number(amount), description, status: 'Submitted', documents: docs };
+  // policyId may be a policy number (IH-...) instead of an ObjectId — resolve it.
+  let resolvedPolicyId = policyId;
+  if (isConnected() && !mongoose.Types.ObjectId.isValid(policyId)) {
+    const pol = await Policy.findOne({ policyNumber: policyId });
+    if (!pol) throw new ApiError(404, 'Policy not found');
+    resolvedPolicyId = pol._id;
+  }
+  const data = { user: req.user.id, policy: resolvedPolicyId, claimNumber: claimNumber(), amount: Number(amount), description, status: 'Submitted', documents: docs };
   if (isConnected()) { const c = await Claim.create(data); return res.status(201).json({ success: true, data: c }); }
   const c = { id: newId(), ...data, createdAt: new Date(), updatedAt: new Date() }; c._id = c.id; store.claims.push(c);
   res.status(201).json({ success: true, data: c });

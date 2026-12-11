@@ -34,6 +34,7 @@ async function seed() {
   await connectDB();
   if (!isConnected()) { console.log('[seed] No MongoDB — sample data is served from memory; nothing to seed.'); return { providers: SEED_PROVIDERS, plans: SEED_PLANS }; }
   await seedIntoDb();
+  await ensureDemoUsers();
   console.log(`[seed] Seeded ${SEED_PROVIDERS.length} providers, ${SEED_PLANS.length} plans`);
   process.exit(0);
 }
@@ -44,12 +45,29 @@ async function seed() {
 async function ensureSeeded() {
   const { isConnected } = require('./config/db');
   if (!isConnected()) return false;
+  await ensureDemoUsers();
   const Plan = require('./models/InsurancePlan');
   const count = await Plan.countDocuments({});
   if (count > 0) return false;
   await seedIntoDb();
   console.log(`[seed] Auto-seeded ${SEED_PROVIDERS.length} providers, ${SEED_PLANS.length} plans (database was empty)`);
   return true;
+}
+// Demo accounts must exist as real Mongo users (ObjectId _id). The old
+// in-memory demo users carry UUID ids, and Mongoose rejects a UUID string
+// where Policy/Claim/Quotation expect an ObjectId user — "Cast to ObjectId
+// failed". Seeding them here gives every demo login a real ObjectId token.
+const DEMO_USERS = [
+  { name: 'Demo Customer', email: 'demo@insurehub.in', password: 'Demo1234', role: 'customer', phone: '+91 98765 43210' },
+  { name: 'Admin User', email: 'admin@insurehub.in', password: 'Admin1234', role: 'admin', phone: '+91 98765 00001' },
+  { name: 'Agent User', email: 'agent@insurehub.in', password: 'Agent1234', role: 'agent', phone: '+91 98765 00002' },
+];
+async function ensureDemoUsers() {
+  const User = require('./models/User');
+  for (const u of DEMO_USERS) {
+    const existing = await User.findOne({ email: u.email });
+    if (!existing) await User.create(u); // pre-save hook hashes the password
+  }
 }
 async function seedIntoDb() {
   const Provider = require('./models/InsuranceProvider');
@@ -60,4 +78,4 @@ async function seedIntoDb() {
   await Plan.insertMany(SEED_PLANS.map(({id,provider,...p})=>({ ...p, provider: byName[provider] })));
 }
 if (require.main === module) seed().catch(e=>{ console.error(e); process.exit(1); });
-module.exports = { SEED_PROVIDERS, SEED_PLANS, seed, ensureSeeded };
+module.exports = { SEED_PROVIDERS, SEED_PLANS, seed, ensureSeeded, ensureDemoUsers, DEMO_USERS };

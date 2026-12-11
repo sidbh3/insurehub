@@ -30,22 +30,33 @@ const register = asyncHandler(async (req, res) => {
 const login = asyncHandler(async (req, res) => {
   const { email, password } = req.body;
   if (!email || !password) throw new ApiError(400, 'email and password are required');
+  // In DB mode the Mongo user takes precedence: its _id is a real ObjectId,
+  // so tokens issued here work with Policy/Claim/Quotation (which cast
+  // `user` to ObjectId). The in-memory demo user has a UUID id and its token
+  // would fail those casts.
+  if (isConnected()) {
+    const user = await User.findOne({ email }).select('+password');
+    if (user && (await user.comparePassword(password))) { const t = tokensFor(user); return res.json({ success: true, user: publicUser(user), ...t }); }
+    if (user) throw new ApiError(401, 'Invalid credentials');
+  }
   // Demo accounts work even with no DB (and take precedence in sample mode)
   const mem = store.users.find(u => u.email === email);
   if (mem && bcrypt.compareSync(password, mem.password)) { const t = tokensFor(mem); return res.json({ success: true, user: publicUser(mem), ...t }); }
-  if (isConnected()) {
-    const user = await User.findOne({ email }).select('+password');
-    if (!user || !(await user.comparePassword(password))) throw new ApiError(401, 'Invalid credentials');
-    const t = tokensFor(user); return res.json({ success: true, user: publicUser(user), ...t });
-  }
   throw new ApiError(401, 'Invalid credentials');
 });
 const refresh = asyncHandler(async (req, res) => {
-  const { refreshToken } = req.body;
+  const refreshToken = req.body.refreshToken;
   if (!refreshToken) throw new ApiError(400, 'refreshToken required');
   let decoded; try { decoded = jwt.verify(refreshToken, config.jwtRefreshSecret); } catch { throw new ApiError(401, 'Invalid refresh token'); }
   if (!store.refreshTokens.has(hashToken(refreshToken))) throw new ApiError(401, 'Refresh token revoked');
-  const user = store.users.find(u => u.id === decoded.id) || (isConnected() ? await User.findById(decoded.id) : null);
+  let user = store.users.find(u => u.id === decoded.id);
+  // A refresh token issued to a legacy UUID id must be re-issued against the
+  // Mongo user, or every later write would fail the ObjectId cast.
+  if (user && isConnected()) {
+    const dbUser = await User.findOne({ email: user.email });
+    if (dbUser) user = dbUser;
+  }
+  if (!user && isConnected()) user = await User.findById(decoded.id).catch(() => null);
   if (!user) throw new ApiError(401, 'User not found');
   store.refreshTokens.delete(hashToken(refreshToken));
   const t = tokensFor(user); res.json({ success: true, ...t, user: publicUser(user) });

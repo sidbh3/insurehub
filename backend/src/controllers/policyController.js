@@ -4,7 +4,22 @@ const { ApiError, asyncHandler } = require('../middleware/errorHandler');
 const { paginate } = require('../utils/pagination');
 const { generatePolicyPdf } = require('../utils/pdf');
 const { shapePlan } = require('./planController');
+const mongoose = require('mongoose');
 const Policy = require('../models/Policy');
+const Plan = require('../models/InsurancePlan');
+// A plan id from the old sample catalogue is 'p1'...'p18', not an ObjectId.
+// In DB mode resolve it to the real plan document by name so Policy.create
+// does not fail with "Cast to ObjectId failed" on `plan`.
+async function resolvePlanId(planId) {
+  if (!planId) return null;
+  if (mongoose.Types.ObjectId.isValid(planId)) return planId;
+  const seedPlan = store.plans.find((p) => p.id === planId);
+  if (seedPlan && isConnected()) {
+    const dbPlan = await Plan.findOne({ name: seedPlan.name });
+    if (dbPlan) return dbPlan._id;
+  }
+  return null;
+}
 function policyNumber(){ return `IH-${new Date().getFullYear()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`; }
 const createPolicy = asyncHandler(async (req, res) => {
   const { planId, startDate } = req.body;
@@ -12,8 +27,11 @@ const createPolicy = asyncHandler(async (req, res) => {
   if (!plan && !isConnected()) throw new ApiError(404, 'Plan not found');
   const start = startDate ? new Date(startDate) : new Date();
   const end = new Date(start); end.setFullYear(end.getFullYear() + (plan?.durationYears || 1));
-  const data = { user: req.user.id, plan: planId, policyNumber: policyNumber(), startDate: start, endDate: end, premium: plan?.premium || req.body.premium, coverage: plan?.coverage || req.body.coverage, status: 'active', payment: req.body.paymentId || null };
-  if (isConnected()) { const p = await Policy.create({ ...data, plan: planId }); return res.status(201).json({ success: true, data: p }); }
+  const resolvedPlanId = isConnected() ? await resolvePlanId(planId) : planId;
+  if (isConnected() && !resolvedPlanId) throw new ApiError(404, 'Plan not found');
+  const paymentId = req.body.paymentId && mongoose.Types.ObjectId.isValid(req.body.paymentId) ? req.body.paymentId : null;
+  const data = { user: req.user.id, plan: resolvedPlanId || planId, policyNumber: policyNumber(), startDate: start, endDate: end, premium: plan?.premium || req.body.premium, coverage: plan?.coverage || req.body.coverage, status: 'active', payment: paymentId };
+  if (isConnected()) { const p = await Policy.create(data); return res.status(201).json({ success: true, data: p }); }
   const p = { id: newId(), ...data, planName: plan?.name, createdAt: new Date(), updatedAt: new Date() }; p._id = p.id; store.policies.push(p);
   res.status(201).json({ success: true, data: p });
 });

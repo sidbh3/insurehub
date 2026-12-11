@@ -1,8 +1,13 @@
 const { store, newId } = require('../store/memoryStore');
 const { ApiError, asyncHandler } = require('../middleware/errorHandler');
 const { paginate } = require('../utils/pagination');
+const { publicUser } = require('./authController');
 const listAgents = asyncHandler(async (req, res) => {
-  const agents = store.agents.map(a => ({ ...a, user: store.users.find(u => u.id === (a.user?.toString?.() || a.user)) || a.user }));
+  // Never leak password hashes: the nested user is a public projection.
+  const agents = store.agents.map((a) => {
+    const u = store.users.find((x) => x.id === (a.user?.toString?.() || a.user));
+    return { ...a, user: u ? publicUser(u) : a.user };
+  });
   const p = paginate(agents, req); res.json({ success: true, ...p });
 });
 const createAgent = asyncHandler(async (req, res) => {

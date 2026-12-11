@@ -236,9 +236,9 @@ export const SAMPLE_QUOTATIONS = [
   { id: 'q3', category: 'life', planName: 'TrustLife Term Secure', premium: 7200, coverage: 10000000, name: 'Demo User', mobile: '+91 98765 00000', city: 'Bengaluru', createdAt: '2026-12-06', status: 'Pending' },
 ]
 
-// Demo accounts (client-side demo auth — no real credentials)
+// Demo accounts (names match the backend seed users)
 export const DEMO_USERS = [
-  { email: 'demo@insurehub.in', password: 'Demo1234', role: 'customer', name: 'Demo User', phone: '+91 98765 00000' },
+  { email: 'demo@insurehub.in', password: 'Demo1234', role: 'customer', name: 'Demo Customer', phone: '+91 98765 00000' },
   { email: 'admin@insurehub.in', password: 'Admin1234', role: 'admin', name: 'Admin User', phone: '+91 98765 00001' },
   { email: 'agent@insurehub.in', password: 'Agent1234', role: 'agent', name: 'Agent User', phone: '+91 98765 00002' },
 ]

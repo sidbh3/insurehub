@@ -3,8 +3,8 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
 import { useForm } from 'react-hook-form'
 import { ShieldCheck, Eye, EyeOff, Zap } from 'lucide-react'
-import { loginDemo, clearError } from '../store/slices/authSlice'
-import { DEMO_USERS } from '../data/samplePlans'
+import { loginReal, registerReal, clearError } from '../store/slices/authSlice'
+import { apiClient } from '../services/api'
 import { useToast } from '../components/Toast'
 
 const DEMO_ACCOUNTS = [
@@ -25,10 +25,11 @@ export function Login() {
   const [showPw, setShowPw] = useState(false)
   const { register, handleSubmit, setValue, formState: { errors } } = useForm()
 
-  const submit = (data) => {
-    const res = dispatch(loginDemo(data.email, data.password))
+  const submit = async (data) => {
+    const res = await dispatch(loginReal(data.email, data.password))
     if (res.ok) {
-      toast(`Welcome back! Signed in as ${res.role}.`)
+      if (res.offlineDemo) toast('Backend unreachable — demo offline mode. Sign in again once the API is back for your real account.', 'info')
+      else toast(`Welcome back! Signed in as ${res.role}.`)
       navigate(rolePath(res.role), { replace: true })
     }
   }
@@ -72,7 +73,7 @@ export function Login() {
         </form>
 
         <div className="mt-6 rounded-xl bg-slate-50 p-4">
-          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500"><Zap className="h-3.5 w-3.5 text-amber-500" /> One-click demo login (no backend needed)</p>
+          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500"><Zap className="h-3.5 w-3.5 text-amber-500" /> One-click demo login (via the real API)</p>
           <div className="mt-3 grid grid-cols-3 gap-2">
             {DEMO_ACCOUNTS.map((acc) => (
               <button key={acc.label} type="button" onClick={() => fillDemo(acc)} className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs font-semibold text-slate-700 transition hover:border-blue-500 hover:text-blue-700">
@@ -97,11 +98,12 @@ export function Register() {
   const dispatch = useDispatch()
   const navigate = useNavigate()
   const { toast } = useToast()
+  const error = useSelector((s) => s.auth.error)
   const { register, handleSubmit, watch, formState: { errors } } = useForm()
   const password = watch('password')
 
-  const submit = (data) => {
-    const res = dispatch(loginDemo(data.email, data.password))
+  const submit = async (data) => {
+    const res = await dispatch(registerReal({ name: data.name, email: data.email, phone: data.phone, password: data.password }))
     if (res.ok) {
       toast(`Account created for ${data.name}. Welcome to InsureHub!`)
       navigate('/dashboard', { replace: true })
@@ -142,12 +144,12 @@ export function Register() {
             <input type="password" className="input" placeholder="Repeat your password" {...register('confirmPassword', { required: 'Please confirm your password', validate: (v) => v === password || 'Passwords do not match' })} />
             {errors.confirmPassword && <p className="mt-1 text-xs font-medium text-red-600">{errors.confirmPassword.message}</p>}
           </div>
+          {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-600">{error}</p>}
           <button type="submit" className="btn-primary w-full !py-3">Create Account</button>
         </form>
         <p className="mt-5 text-center text-sm text-slate-500">
           Already have an account? <Link to="/login" className="font-semibold text-blue-600 hover:underline">Sign in</Link>
         </p>
-        <p className="mt-3 text-center text-[11px] text-slate-400">Demo mode: registration works offline and signs you in as a customer.</p>
       </div>
     </div>
   )
@@ -159,9 +161,11 @@ export function ForgotPassword() {
   const [sent, setSent] = useState(false)
   const { register, handleSubmit, formState: { errors } } = useForm()
 
-  const submit = () => {
+  const submit = async (data) => {
+    const res = await apiClient.post('/auth/forgot-password', { email: data.email })
     setSent(true)
-    toast('Password reset link sent (demo — no email was actually sent).')
+    if (res.ok) toast('If an account exists for that email, a reset link has been sent.')
+    else toast(res.error || 'Could not reach the server. Please try again later.', 'error')
   }
 
   return (
@@ -175,7 +179,7 @@ export function ForgotPassword() {
         {sent ? (
           <div className="mt-6 rounded-xl bg-emerald-50 p-5 text-center">
             <p className="font-semibold text-emerald-700">Check your inbox</p>
-            <p className="mt-1 text-sm text-emerald-600">If an account exists for that email, a reset link has been sent (demo mode — no real email).</p>
+            <p className="mt-1 text-sm text-emerald-600">If an account exists for that email, a reset link has been sent.</p>
             <button onClick={() => navigate('/login')} className="btn-primary mt-4 w-full">Back to Login</button>
           </div>
         ) : (

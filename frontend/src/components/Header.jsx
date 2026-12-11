@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { useSelector, useDispatch } from 'react-redux'
 import { ShieldCheck, Menu, X, LogOut, LayoutDashboard, User } from 'lucide-react'
-import { logout } from '../store/slices/authSlice'
+import { logoutReal } from '../store/slices/authSlice'
 import { useToast } from './Toast'
 
 const NAV = [
@@ -26,7 +26,7 @@ export default function Header() {
   const dashboardPath = user?.role === 'admin' ? '/admin' : user?.role === 'agent' ? '/agent' : '/dashboard'
 
   const handleLogout = () => {
-    dispatch(logout())
+    dispatch(logoutReal())
     toast('Logged out successfully.', 'info')
     navigate('/')
   }
